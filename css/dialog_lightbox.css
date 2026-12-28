@@ -1,0 +1,193 @@
+/**
+ * @file
+ * Dialog Lightbox. Themes can override the custom properties on the dialog.
+ */
+a.dialog-lightbox[hidden] {
+  display: none !important;
+}
+
+.dialog-lightbox__dialog {
+  --dialog-lightbox-backdrop: rgb(0 0 0 / 0.88);
+  --dialog-lightbox-surface: #1a1a1a;
+  --dialog-lightbox-text: #fff;
+  --dialog-lightbox-button-size: 2.75rem;
+  --dialog-lightbox-gap: 0.5rem;
+  --dialog-lightbox-gutter: calc(var(--dialog-lightbox-button-size) + 2 * var(--dialog-lightbox-gap));
+
+  box-sizing: border-box;
+  width: 100vw;
+  max-width: none;
+  height: 100vh;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: var(--dialog-lightbox-gap) var(--dialog-lightbox-gutter);
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  color: var(--dialog-lightbox-text);
+}
+
+.dialog-lightbox__dialog::backdrop {
+  /* Older browsers do not pass custom properties to ::backdrop. */
+  background: rgb(0 0 0 / 0.88);
+  background: var(--dialog-lightbox-backdrop, rgb(0 0 0 / 0.88));
+}
+
+/* The page behind must not scroll, nor a swipe go back a page, while open. */
+html:has(.dialog-lightbox__dialog[open]) {
+  overscroll-behavior: none;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+
+.dialog-lightbox__figure {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--dialog-lightbox-gap);
+  height: 100%;
+  margin: 0;
+}
+
+.dialog-lightbox__image {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  min-height: 0;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.is-gallery .dialog-lightbox__image {
+  cursor: pointer;
+}
+
+.is-loading .dialog-lightbox__image,
+.is-error .dialog-lightbox__image {
+  visibility: hidden;
+}
+
+.dialog-lightbox__footer {
+  flex: none;
+  box-sizing: border-box;
+  max-width: 100%;
+  max-height: 30vh;
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+  overflow: auto;
+  background: var(--dialog-lightbox-surface);
+  color: var(--dialog-lightbox-text);
+  font-size: 1rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.dialog-lightbox__counter {
+  font-size: 0.875rem;
+}
+
+.dialog-lightbox__footer[hidden],
+.dialog-lightbox__counter[hidden],
+.dialog-lightbox__button[hidden] {
+  display: none;
+}
+
+.dialog-lightbox__button {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  width: var(--dialog-lightbox-button-size);
+  min-width: 0;
+  height: var(--dialog-lightbox-button-size);
+  margin: 0;
+  padding: 0;
+  border: 2px solid var(--dialog-lightbox-text);
+  border-radius: 50%;
+  background: var(--dialog-lightbox-surface);
+  box-shadow: none;
+  color: var(--dialog-lightbox-text);
+  font: 1.75rem/1 Arial, sans-serif;
+  text-align: center;
+  text-shadow: none;
+  cursor: pointer;
+}
+
+.dialog-lightbox__button:hover,
+.dialog-lightbox__button:focus-visible {
+  background: var(--dialog-lightbox-text);
+  color: var(--dialog-lightbox-surface);
+}
+
+.dialog-lightbox__button:focus-visible {
+  outline: 3px solid var(--dialog-lightbox-text);
+  outline-offset: 3px;
+}
+
+.dialog-lightbox__close {
+  inset-block-start: var(--dialog-lightbox-gap);
+  inset-inline-end: var(--dialog-lightbox-gap);
+}
+
+.dialog-lightbox__previous,
+.dialog-lightbox__next {
+  inset-block-start: calc(50% - var(--dialog-lightbox-button-size) / 2);
+}
+
+.dialog-lightbox__previous {
+  inset-inline-start: var(--dialog-lightbox-gap);
+}
+
+.dialog-lightbox__next {
+  inset-inline-end: var(--dialog-lightbox-gap);
+}
+
+[dir="rtl"] .dialog-lightbox__previous,
+[dir="rtl"] .dialog-lightbox__next {
+  transform: scaleX(-1);
+}
+
+/* Heard, not seen, except when it reports a failed image. */
+.dialog-lightbox__status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.is-error .dialog-lightbox__status {
+  inset: 40% var(--dialog-lightbox-gutter) auto;
+  width: auto;
+  height: auto;
+  clip-path: none;
+  text-align: center;
+  white-space: normal;
+}
+
+/* Small screens: the image gets the full width, the arrows go below it. */
+@media (max-width: 40em) {
+  .dialog-lightbox__dialog {
+    padding: var(--dialog-lightbox-gutter) var(--dialog-lightbox-gap);
+  }
+
+  .dialog-lightbox__previous,
+  .dialog-lightbox__next {
+    inset-block: auto var(--dialog-lightbox-gap);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dialog-lightbox__dialog[open] {
+    animation: dialog-lightbox-fade 0.2s ease-out;
+  }
+}
+
+@keyframes dialog-lightbox-fade {
+  from {
+    opacity: 0;
+  }
+}

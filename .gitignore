@@ -1,0 +1,7 @@
+# Local development notes, not shipped.
+CLAUDE.md
+DEVCHANGELOG.md
+.vscode/
+.idea/
+*.swp
+*.bak

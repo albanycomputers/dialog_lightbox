@@ -1,0 +1,473 @@
+<?php
+/**
+ * @file
+ * An accessible image lightbox built on the browser's own dialog element.
+ */
+
+/**
+ * Implements hook_menu().
+ */
+function dialog_lightbox_menu() {
+  $items['admin/config/media/dialog-lightbox'] = array(
+    'title' => 'Dialog Lightbox',
+    'description' => 'Switch image fields from Colorbox to Dialog Lightbox.',
+    'page callback' => 'backdrop_get_form',
+    'page arguments' => array('dialog_lightbox_convert_form'),
+    'access arguments' => array('administer site configuration'),
+    'file' => 'dialog_lightbox.admin.inc',
+  );
+
+  return $items;
+}
+
+/**
+ * Implements hook_library_info().
+ */
+function dialog_lightbox_library_info() {
+  $path = backdrop_get_path('module', 'dialog_lightbox');
+
+  $libraries['dialog_lightbox'] = array(
+    'title' => 'Dialog Lightbox',
+    'website' => 'https://github.com/backdrop-contrib/dialog_lightbox',
+    // Empty, so a cache flush makes browsers fetch changed files.
+    'version' => NULL,
+    'js' => array(
+      $path . '/js/dialog_lightbox.js' => array(),
+    ),
+    'css' => array(
+      $path . '/css/dialog_lightbox.css' => array(),
+    ),
+  );
+
+  return $libraries;
+}
+
+/**
+ * Implements hook_theme().
+ */
+function dialog_lightbox_theme() {
+  return array(
+    'dialog_lightbox_link' => array(
+      'variables' => array(
+        'image' => array(),
+        'url' => '',
+        'caption' => '',
+        'gallery' => '',
+        'attributes' => array(),
+      ),
+    ),
+  );
+}
+
+/**
+ * Returns the gallery grouping choices.
+ *
+ * @return array
+ *   Labels keyed by the stored setting.
+ */
+function _dialog_lightbox_gallery_options() {
+  return array(
+    'post' => t('Per post gallery'),
+    'page' => t('Per page gallery'),
+    'field_post' => t('Per field in post gallery'),
+    'field_page' => t('Per field in page gallery'),
+    'custom' => t('Custom'),
+    'none' => t('No gallery'),
+  );
+}
+
+/**
+ * Returns the caption source choices.
+ *
+ * @return array
+ *   Labels keyed by the stored setting.
+ */
+function _dialog_lightbox_caption_options() {
+  return array(
+    'auto' => t('Automatic'),
+    'title' => t('Title text'),
+    'alt' => t('Alt text'),
+    'node_title' => t('Content title'),
+    'custom' => t('Custom (with tokens)'),
+    'none' => t('None'),
+  );
+}
+
+/**
+ * Implements hook_field_formatter_info().
+ */
+function dialog_lightbox_field_formatter_info() {
+  return array(
+    'dialog_lightbox' => array(
+      'label' => t('Dialog Lightbox'),
+      'description' => t('Display an image that opens a larger version in a lightbox.'),
+      'field types' => array('image'),
+      'settings' => array(
+        'image_style' => '',
+        'first_image_style' => '',
+        'lightbox_style' => '',
+        'gallery' => 'post',
+        'gallery_custom' => '',
+        'caption' => 'auto',
+        'caption_custom' => '',
+        // Shows only the image with this delta. Set by code, not in the form.
+        'multivalue_index' => NULL,
+      ),
+    ),
+  );
+}
+
+/**
+ * Implements hook_field_formatter_settings_form().
+ */
+function dialog_lightbox_field_formatter_settings_form($field, $instance, $view_mode, $form, &$form_state) {
+  $settings = $instance['display'][$view_mode]['settings'];
+  $image_styles = image_style_options(FALSE);
+
+  $element['image_style'] = array(
+    '#title' => t('Content image style'),
+    '#type' => 'select',
+    '#default_value' => $settings['image_style'],
+    '#empty_option' => t('None (original image)'),
+    '#options' => $image_styles + array('hide' => t('Hide (do not display image)')),
+    '#description' => t('Image style to use in the content. Hidden images still appear in the lightbox gallery.'),
+  );
+  $element['first_image_style'] = array(
+    '#title' => t('Content image style for first image'),
+    '#type' => 'select',
+    '#default_value' => $settings['first_image_style'],
+    '#empty_option' => t('Same as the other images'),
+    '#options' => $image_styles,
+  );
+  $element['lightbox_style'] = array(
+    '#title' => t('Lightbox image style'),
+    '#type' => 'select',
+    '#default_value' => $settings['lightbox_style'],
+    '#empty_option' => t('None (original image)'),
+    '#options' => $image_styles,
+    '#description' => t('Image style to use in the lightbox. A style that limits the size makes large photos open faster.'),
+  );
+  $element['gallery'] = array(
+    '#title' => t('Gallery (image grouping)'),
+    '#type' => 'select',
+    '#default_value' => $settings['gallery'],
+    '#options' => _dialog_lightbox_gallery_options(),
+    '#description' => t('Which images the Previous and Next buttons step through.'),
+  );
+  // The element names differ between Field UI, Views and layouts, but all end
+  // in the name of the setting.
+  $element['gallery_custom'] = array(
+    '#title' => t('Custom gallery'),
+    '#type' => 'textfield',
+    '#maxlength' => 32,
+    '#default_value' => $settings['gallery_custom'],
+    '#description' => t('Images on a page with the same gallery value are grouped together. Use only lowercase letters, numbers, hyphens and underscores.'),
+    '#element_validate' => array('dialog_lightbox_gallery_custom_validate'),
+    '#states' => array(
+      'visible' => array(
+        ':input[name$="ettings][gallery]"]' => array('value' => 'custom'),
+      ),
+    ),
+  );
+  $element['caption'] = array(
+    '#title' => t('Caption'),
+    '#type' => 'select',
+    '#default_value' => $settings['caption'],
+    '#options' => _dialog_lightbox_caption_options(),
+    '#description' => t('Automatic uses the first of the title text, the alt text and the content title that is not empty.'),
+  );
+
+  $token_types = array('file');
+  if (!empty($field['bundles'])) {
+    $token_types = array_merge(array_keys($field['bundles']), $token_types);
+  }
+  elseif (!empty($instance['entity_type'])) {
+    $token_types[] = $instance['entity_type'];
+  }
+  $element['caption_custom'] = array(
+    '#title' => t('Custom caption'),
+    '#type' => 'textfield',
+    '#maxlength' => 255,
+    '#default_value' => $settings['caption_custom'],
+    '#description' => t('Plain text, with tokens.') . ' ' . theme('token_tree_link', array('token_types' => $token_types)),
+    '#states' => array(
+      'visible' => array(
+        ':input[name$="ettings][caption]"]' => array('value' => 'custom'),
+      ),
+    ),
+  );
+
+  return $element;
+}
+
+/**
+ * Element validation: checks the characters in a custom gallery name.
+ */
+function dialog_lightbox_gallery_custom_validate($element, &$form_state) {
+  if (!empty($element['#value']) && !preg_match('/^[a-z0-9_-]+$/D', $element['#value'])) {
+    form_error($element, t('%name must only contain lowercase letters, numbers, hyphens and underscores.', array('%name' => $element['#title'])));
+  }
+}
+
+/**
+ * Implements hook_field_formatter_settings_summary().
+ */
+function dialog_lightbox_field_formatter_settings_summary($field, $instance, $view_mode) {
+  $settings = $instance['display'][$view_mode]['settings'];
+  $styles = image_style_options(FALSE);
+  $original = t('Original image');
+  $summary = array();
+
+  $style = $settings['image_style'] == 'hide' ? t('Hide') : ($styles[$settings['image_style']] ?? $original);
+  $summary[] = t('Content image style: @style', array('@style' => $style));
+  if (isset($styles[$settings['first_image_style']])) {
+    $summary[] = t('Content image style of first image: @style', array('@style' => $styles[$settings['first_image_style']]));
+  }
+  $summary[] = t('Lightbox image style: @style', array('@style' => $styles[$settings['lightbox_style']] ?? $original));
+
+  $gallery = _dialog_lightbox_gallery_options()[$settings['gallery']] ?? '';
+  if ($settings['gallery'] == 'custom') {
+    $gallery .= ' (' . $settings['gallery_custom'] . ')';
+  }
+  $summary[] = t('Gallery: @type', array('@type' => $gallery));
+  $summary[] = t('Caption: @type', array('@type' => _dialog_lightbox_caption_options()[$settings['caption']] ?? ''));
+
+  return implode('<br />', $summary);
+}
+
+/**
+ * Implements hook_field_formatter_view().
+ */
+function dialog_lightbox_field_formatter_view($entity_type, $entity, $field, $instance, $langcode, $items, $display) {
+  $settings = $display['settings'] + field_info_formatter_settings('dialog_lightbox');
+  $only = $settings['multivalue_index'];
+  $lightbox_style = $settings['lightbox_style'];
+  $element = array();
+
+  foreach ($items as $delta => $item) {
+    if (($only !== NULL && $only != $delta) || empty($item['uri'])) {
+      continue;
+    }
+
+    $style = $settings['image_style'];
+    if ($delta == 0 && !empty($settings['first_image_style'])) {
+      $style = $settings['first_image_style'];
+    }
+
+    $element[$delta] = array(
+      '#theme' => 'dialog_lightbox_link',
+      '#image' => array(
+        'uri' => $item['uri'],
+        'style_name' => $style,
+        'alt' => $item['alt'] ?? '',
+        'title' => $item['title'] ?? '',
+        'width' => $item['width'] ?? NULL,
+        'height' => $item['height'] ?? NULL,
+        'attributes' => $item['attributes'] ?? array(),
+      ),
+      '#url' => $lightbox_style ? image_style_url($lightbox_style, $item['uri']) : file_create_url($item['uri']),
+      '#caption' => _dialog_lightbox_caption($settings, $item, $entity_type, $entity),
+      '#gallery' => _dialog_lightbox_gallery($settings, $field, $entity_type, $entity),
+      // Attached here rather than on every page, so pages without a lightbox
+      // image load nothing. It has to be on each image, because Views renders
+      // them one at a time and ignores anything on the element around them.
+      '#attached' => array(
+        'library' => array(
+          array('dialog_lightbox', 'dialog_lightbox'),
+        ),
+      ),
+    );
+  }
+
+  return $element;
+}
+
+/**
+ * Works out the caption for an image.
+ *
+ * @param array $settings
+ *   The formatter settings.
+ * @param array $item
+ *   The image field item.
+ * @param string $entity_type
+ *   The type of the entity holding the image.
+ * @param object $entity
+ *   The entity holding the image.
+ *
+ * @return string
+ *   Plain text. It is not escaped, so must be escaped on output.
+ */
+function _dialog_lightbox_caption(array $settings, array $item, $entity_type, $entity) {
+  $title = trim($item['title'] ?? '');
+  $alt = trim($item['alt'] ?? '');
+
+  switch ($settings['caption']) {
+    case 'auto':
+      return $title ?: ($alt ?: _dialog_lightbox_content_title($entity_type, $entity));
+
+    case 'title':
+      return $title;
+
+    case 'alt':
+      return $alt;
+
+    case 'node_title':
+      return _dialog_lightbox_content_title($entity_type, $entity);
+
+    case 'custom':
+      // Not sanitized here, because the theme function escapes the result.
+      $data = array($entity_type => $entity, 'file' => (object) $item);
+      $options = array('clear' => TRUE, 'sanitize' => FALSE);
+      $caption = token_replace($settings['caption_custom'], $data, $options);
+      return trim(decode_entities(strip_tags($caption)));
+  }
+
+  return '';
+}
+
+/**
+ * Returns the title of the content an image is in.
+ *
+ * A paragraph has no title of its own, only the name of the field holding it,
+ * so this climbs to the content it belongs to.
+ *
+ * @param string $entity_type
+ *   The type of the entity holding the image.
+ * @param object $entity
+ *   The entity holding the image.
+ *
+ * @return string
+ *   The title, not escaped.
+ */
+function _dialog_lightbox_content_title($entity_type, $entity) {
+  while (method_exists($entity, 'hostEntity') && ($host = $entity->hostEntity())) {
+    $entity = $host;
+    $entity_type = $host->entityType();
+  }
+
+  return (string) entity_label($entity_type, $entity);
+}
+
+/**
+ * Works out which gallery an image belongs to.
+ *
+ * @param array $settings
+ *   The formatter settings.
+ * @param array $field
+ *   The field definition.
+ * @param string $entity_type
+ *   The type of the entity holding the image.
+ * @param object $entity
+ *   The entity holding the image.
+ *
+ * @return string
+ *   The gallery ID, or an empty string for an image on its own.
+ */
+function _dialog_lightbox_gallery(array $settings, array $field, $entity_type, $entity) {
+  list($id) = entity_extract_ids($entity_type, $entity);
+  $post = 'post-' . $entity_type . '-' . ($id ?: 'new');
+  $field_name = $field['field_name'] ?? 'image';
+
+  switch ($settings['gallery']) {
+    case 'post':
+      return $post;
+
+    case 'page':
+      return 'page';
+
+    case 'field_post':
+      return $post . '-' . $field_name;
+
+    case 'field_page':
+      return 'field-' . $field_name;
+
+    case 'custom':
+      return $settings['gallery_custom'] ? 'custom-' . $settings['gallery_custom'] : '';
+  }
+
+  return '';
+}
+
+/**
+ * Returns HTML for a thumbnail that opens in the lightbox.
+ *
+ * It is an ordinary link to the larger image, so it works without JavaScript.
+ *
+ * @param array $variables
+ *   An associative array containing:
+ *   - image: Variables for theme_image_style(). A style_name of 'hide' prints
+ *     no thumbnail but keeps the image in the gallery; an empty one shows the
+ *     original image.
+ *   - url: The address of the larger image.
+ *   - caption: Plain text caption.
+ *   - gallery: Images with the same value are stepped through together.
+ *   - attributes: Extra attributes for the link.
+ *
+ * @return string
+ *   The link markup.
+ *
+ * @ingroup themeable
+ */
+function theme_dialog_lightbox_link(array $variables) {
+  $image = $variables['image'];
+  $alt = trim($image['alt'] ?? '');
+  $caption = (string) $variables['caption'];
+
+  $attributes = $variables['attributes'];
+  $attributes['href'] = $variables['url'];
+  $attributes['class'][] = 'dialog-lightbox';
+  $attributes['data-lightbox-gallery'] = $variables['gallery'];
+  $attributes['data-lightbox-caption'] = $caption;
+  $attributes['data-lightbox-alt'] = $alt;
+
+  $output = '';
+  if (($image['style_name'] ?? '') === 'hide') {
+    $attributes['hidden'] = 'hidden';
+  }
+  else {
+    $attributes['aria-haspopup'] = 'dialog';
+    // The thumbnail is the only content of the link, so without alternative
+    // text the link would have no name.
+    $image['alt'] = $alt ?: ($caption ?: t('View larger image'));
+    // A tooltip repeating the alternative text is noise to a screen reader.
+    if (trim($image['title'] ?? '') === '' || $image['title'] === $image['alt']) {
+      unset($image['title']);
+    }
+    $output = theme(empty($image['style_name']) ? 'image' : 'image_style', $image);
+  }
+
+  return '<a' . backdrop_attributes($attributes) . '>' . $output . '</a>';
+}
+
+/**
+ * Implements hook_uc_image_widget().
+ *
+ * Offers the lightbox for Ubercart product images.
+ */
+function dialog_lightbox_uc_image_widget() {
+  return array(
+    'dialog_lightbox' => array(
+      'name' => t('Dialog Lightbox'),
+      'callback' => 'dialog_lightbox_uc_image_attributes',
+    ),
+  );
+}
+
+/**
+ * Returns the attributes Ubercart adds to a product image link.
+ *
+ * @param int|null $rel_count
+ *   The number of the product on the page, which groups its images.
+ *
+ * @return string
+ *   Attributes, starting with a space.
+ */
+function dialog_lightbox_uc_image_attributes($rel_count) {
+  backdrop_add_library('dialog_lightbox', 'dialog_lightbox');
+
+  return backdrop_attributes(array(
+    'class' => array('dialog-lightbox'),
+    'data-lightbox-gallery' => 'uc-image-' . (int) $rel_count,
+    'aria-haspopup' => 'dialog',
+  ));
+}

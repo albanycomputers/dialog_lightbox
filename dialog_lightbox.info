@@ -1,0 +1,8 @@
+name = Dialog Lightbox
+description = "An accessible Colorbox replacement: opens images in a lightbox built on the browser's own dialog element, with no external libraries."
+backdrop = 1.x
+type = module
+package = Media
+php = 8.0
+dependencies[] = image
+configure = admin/config/media/dialog-lightbox
